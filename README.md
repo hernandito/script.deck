@@ -60,7 +60,7 @@ It works **on top of** User Scripts: your scripts, their schedules and their log
 </p>
 
 <p align="center">
-  <img src="screenshots/edit-card.png" alt="Editing a tile: formatted title, icon picker, colours and category" width="440">
+  <img src="screenshots/edit-card.png" alt="Editing a tile: formatted title, icon picker, colours and category" >
   <img src="screenshots/schedule.png" alt="The schedule builder with a preview of the next runs" width="440">
 </p>
 
