@@ -118,6 +118,38 @@ switch ($a) {
 
   case 'save': {
     need_post();
+    // A plugin tile (not a script): everything about the tile lives in cards.json.
+    if (($_POST['id'] ?? '') === SD_AB_ID) {
+      $cards = sd_json_read(SD_CARDS, []);
+      $card = $cards[SD_AB_ID] ?? [];
+      if (isset($_POST['title'])) {
+        $title = sd_sanitize_title($_POST['title']);
+        if (sd_plain($title) === '') fail('The title cannot be empty');
+        $card['title'] = $title;
+      }
+      if (isset($_POST['icon'])) {
+        $icon = json_decode((string)$_POST['icon'], true);
+        if (!$icon || empty($icon['t'])) unset($card['icon']);
+        elseif ($icon['t'] === 'plugin') { $p = sd_valid_plugin_icon((string)$icon['v']); if ($p) $card['icon'] = ['t' => 'plugin', 'v' => $p]; }
+        elseif (in_array($icon['t'], ['emoji', 'docker', 'fa', 'upload'], true)) $card['icon'] = ['t' => $icon['t'], 'v' => mb_substr((string)$icon['v'], 0, 64)];
+      }
+      if (isset($_POST['tint'])) $card['tint'] = preg_match('/^([a-z]{0,12}|#[0-9a-f]{6})$/i', $_POST['tint']) ? strtolower($_POST['tint']) : '';
+      if (isset($_POST['bg'])) $card['bg'] = sd_hex($_POST['bg']);
+      if (isset($_POST['pinned'])) $card['pinned'] = $_POST['pinned'] === '1';
+      if (isset($_POST['pinHide'])) $card['pinHide'] = $_POST['pinHide'] === '1';
+      if (empty($card['pinned'])) unset($card['pinHide']);
+      if (isset($_POST['category'])) {                 // '' = no category; otherwise a real category id
+        $cat = (string)$_POST['category'];
+        $ok = $cat === '';
+        foreach (sd_categories() as $c) if ((string)$c['id'] === $cat) $ok = true;
+        if (!$ok) fail('Unknown category');
+        $card['cat'] = $cat;
+      }
+      $cards[SD_AB_ID] = array_filter($card, function ($v) { return $v !== null && $v !== false; });
+      if (is_file(SD_CARDS)) @copy(SD_CARDS, SD_CFG . '/cards.backup.json');
+      sd_json_write(SD_CARDS, $cards);
+      out(['ok' => true]);
+    }
     $id = need_id();
     $dir = SD_SCRIPTS . "/$id";
     if (isset($_POST['title'])) {
@@ -256,6 +288,32 @@ switch ($a) {
       sd_cats_write($raw);
     } else fail('Unknown section');
     out(['ok' => true]);
+  }
+
+  case 'add': {                                          // a new script
+    need_post();
+    list($ok, $res) = sd_new_script((string)($_POST['title'] ?? ''), (string)($_POST['desc'] ?? ''), (string)($_POST['category'] ?? ''));
+    if (!$ok) fail($res);
+    exec('logger ' . escapeshellarg("Script Deck: added script '$res'"));
+    out(['ok' => true, 'id' => $res]);
+  }
+
+  case 'delete': {                                       // moved to script.deck/deleted, restorable
+    need_post();
+    $id = need_id();
+    list($ok, $res) = sd_delete_script($id);
+    if (!$ok) fail($res);
+    out(['ok' => true]);
+  }
+
+  case 'deleted':                                        // deleted scripts that can be put back
+    out(['ok' => true, 'items' => sd_deleted_list()]);
+
+  case 'restore': {
+    need_post();
+    list($ok, $res) = sd_restore_script((string)($_POST['key'] ?? ''));
+    if (!$ok) fail($res);
+    out(['ok' => true, 'id' => $res]);
   }
 
   case 'saveScript': {

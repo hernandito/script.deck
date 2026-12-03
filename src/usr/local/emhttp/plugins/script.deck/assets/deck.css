@@ -86,7 +86,7 @@
 .sd-acc>div{min-height:0;overflow:hidden}
 /* Collapsed content is really hidden (no clicks, no Tab focus) once the closing animation ends. */
 .sd-sec.shut>.sd-acc{grid-template-rows:0fr;opacity:0;visibility:hidden;transition:grid-template-rows .3s ease,opacity .25s ease,visibility 0s .3s}
-.sd-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(192px,1fr));gap:10px;padding:2px 2px 4px;margin-left:40px}
+.sd-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(192px,1fr));gap:6px;padding:2px 2px 4px;margin-left:40px}
 .sd-empty{color:var(--muted);padding:20px 0}
 
 /* cards */
@@ -288,6 +288,10 @@ textarea.sd-code{width:100%!important;height:440px;padding:12px!important;border
 /* ---------- arranging tiles ---------- */
 :is(.sd,.sd-ov) .sd-arrbtn{width:30px;height:30px;flex:0 0 30px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;color:#666!important}
 :is(.sd,.sd-ov) .sd-arrbtn:hover{background:#dcdcdc!important;color:var(--ink)!important}
+.sd-arrbtn svg {
+  transform: rotate(90deg);
+  transform-origin: center;
+}
 .sd-arrbar{display:inline-flex;align-items:center;gap:8px}
 .sd-sec.arranging .sd-grid{outline:2px dashed #b9b9b9;outline-offset:6px;border-radius:12px}
 .sd-card.arr{cursor:grab;user-select:none}
@@ -365,7 +369,7 @@ div.title:first-of-type{margin-bottom:8px;display:none}
 .sd-stat.ok .t{color:#14632f;font-weight:400;font-size:11px}
 .sd-search{margin-left:auto;flex:0 1 300px;display:flex;align-items:center;gap:8px;height:32px;padding:0 12px;background:#fff;border:1px solid #d0d0d0;border-radius:10px;margin-top:-10px}
 .sd-sec.sub{margin-left:40px;margin-bottom:4px}
-.sd-sec.sub .sd-catlabel{font-size:18px;font-weight:700;color:var(--ink2)}
+.sd-sec.sub .sd-catlabel{font-size:18px;font-weight:700;color:#676767;border:1px solid #c0c0c0;border-radius:10px;background-color:#dadada9e;width:100px;text-align:center;padding:0 12px}
 :is(.sd,.sd-ov) .sd-btn.sm{height:32px;padding:0 10px;font-size:12.5px;border-radius:8px;margin-top:1px}
 /* "Counts" toggle: fade the badges on the category buttons only (they keep their space,
    so the buttons do not change size). Section-header badges are not affected. */
@@ -382,6 +386,30 @@ div.title:first-of-type{margin-bottom:8px;display:none}
 /* outline level 3 ("A - B - C") and a group's own tiles */
 .sd-sec.sub .sd-sec.sub .sd-catlabel{font-size:16px;font-weight:600;color:var(--ink2)}
 .sd-sec.own{margin:0 0 6px;padding:0}
+
+/* Read-only tiles that link elsewhere (e.g. the Appdata Backup plugin): look like any tile,
+   with an "opens a page" mark where the run button would be. */
+.sd-card.link{cursor:pointer}
+.sd-vtools{display:inline-flex;align-items:center;gap:2px}
+:is(.sd,.sd-ov) .sd-card.link .sd-go.link{display:inline-flex;align-items:center;justify-content:center;background:transparent!important;border:0!important;color:#8a8a8a!important;box-shadow:none!important;cursor:pointer}
+:is(.sd,.sd-ov) .sd-card.link:hover .sd-go.link{color:var(--accent-ink)!important}
+:is(.sd,.sd-ov) .sd-vedit{width:28px;height:28px;min-width:0!important;margin:0!important;padding:0!important;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;
+  background:transparent!important;border:1px solid transparent!important;color:#8a8a8a!important;cursor:pointer}
+:is(.sd,.sd-ov) .sd-vedit:hover{background:#fff!important;border-color:#c2c2c2!important;color:var(--ink)!important}
+/* "New" in the top bar, and the delete area at the bottom of the Card editor */
+:is(.sd,.sd-ov) .sd-btn.sd-new{margin-left:6px}
+.sd-danger{display:flex;align-items:center;gap:16px;margin-top:22px;padding:12px 14px;border:1px solid #f1c4c4;background:#fff6f6;border-radius:10px}
+.sd-danger > div{flex:1;display:flex;flex-direction:column;gap:2px}
+/* A run that failed (its output says RESULT: FAILED, "finished with errors", ...): red everywhere. */
+.sd-ico.ring-fail{border:1px solid #dc2626}
+.t-clear.ring-fail{border-color:#dc2626!important}
+.sd-stat.fail .t{color:#b91c1c;font-weight:600}
+.sd-bars span.fl{background:#ef8f8f}
+.sd-dot.fl{background:#fde2e2;color:#b91c1c}
+.sd-rstat .st.fail,.sd-ov .sub.fail{color:#b91c1c}
+.sd-ov .sub.stop{color:#b45309}
+/* section heading rows: a little in from the left edge */
+section.sd-sec > div.sd-sh{margin-left:18px}
 
 @media (prefers-reduced-motion:reduce){.sd-acc,.sd-ov,.sd-modal,.sd-shbtn .chev{transition:none!important}}
 @media (max-width:700px){

@@ -212,13 +212,13 @@ function sd_log_runs($id) {
 }
 
 /** One run's output; very long runs keep only their last SD_RUN_MAX bytes. */
-function sd_run_text($id, $r) {
+function sd_run_text($id, $r, $max = SD_RUN_MAX) {
   $h = @fopen(sd_log_file($id), 'r');
   if (!$h) return '';
   $to = $r['to'] ?? (fstat($h)['size']);
   $from = $r['from'];
-  $cut = $to - $from > SD_RUN_MAX;
-  if ($cut) { fseek($h, $to - SD_RUN_MAX); fgets($h); } else fseek($h, $from);
+  $cut = $to - $from > $max;
+  if ($cut) { fseek($h, $to - $max); fgets($h); } else fseek($h, $from);
   $len = $to - ftell($h);
   $t = $len > 0 ? (string)fread($h, $len) : '';
   fclose($h);
@@ -230,6 +230,53 @@ function sd_run_text($id, $r) {
     $t = $first . "\n… (earlier output trimmed - the full log is in /tmp/user.scripts)\n" . $t;
   }
   return $t;
+}
+
+/* ---------- a run's outcome ----------
+   User Scripts only records that a script finished, not whether it worked. The verdict comes
+   from the script's own last words:
+     - the backup library's "RESULT: OK | WARNING | FAILED" line (the last one counts)
+     - otherwise plain failure phrases near the end ("finished with errors", "rsync error", ...)
+   Returns 'ok', 'warn', 'fail', or '' (finished, no verdict printed). */
+function sd_result_of_text($text) {
+  $text = (string)$text;
+  if (preg_match_all('/^\W*RESULT\s*:\s*(OK|SUCCESS|WARNINGS?|WARN|FAILED|FAIL|ERRORS?)\b/mi', $text, $m)) {
+    $v = strtoupper(end($m[1]));
+    if ($v === 'OK' || $v === 'SUCCESS') return 'ok';
+    if (strpos($v, 'WARN') === 0) return 'warn';
+    return 'fail';
+  }
+  $tail = strip_tags(substr($text, -4000));
+  // "Failed: 0" / "failed = 0" are counts, not failures
+  if (preg_match('/finished with errors|rsync error:|^\W*(backup|script) failed\b|^\W*FAILED\b(?!\s*[:=]\s*0\b)/mi', $tail)) return 'fail';
+  return '';
+}
+function sd_tail_file($f, $n = 8192) {
+  $h = @fopen($f, 'r');
+  if (!$h) return '';
+  $size = fstat($h)['size'];
+  if ($size > $n) fseek($h, $size - $n);
+  $t = (string)stream_get_contents($h);
+  fclose($h);
+  return $t;
+}
+/** The outcome of a finished run: 'stopped' if aborted, else from its output (cached in /tmp). */
+function sd_last_result($id, $liveRun, $last) {
+  static $cache = null, $used = [], $dirty = false, $file = '/tmp/script.deck.results.json';
+  if ($last === null) {                       // flush (once, at the end of sd_list): keep only what is in use
+    if ($dirty || ($cache !== null && count($cache) > count($used))) sd_json_write($file, $used, 0);
+    return '';
+  }
+  if (!empty($last['aborted'])) return 'stopped';
+  if (empty($last['end']) || empty($last['start'])) return '';
+  if ($cache === null) $cache = sd_json_read($file, []);
+  $key = $id . '|' . $last['start'];
+  if (!isset($cache[$key])) {
+    $text = $liveRun ? sd_run_text($id, $liveRun, 16384) : sd_tail_file(sd_hist_dir($id) . "/{$last['start']}.log", 16384);
+    $cache[$key] = sd_result_of_text($text);
+    $dirty = true;
+  }
+  return $used[$key] = $cache[$key];
 }
 
 /* ---------- run history (survives reboots) ---------- */
@@ -302,6 +349,8 @@ function sd_all_runs($id, $limit = SD_KEEP_RUNS) {
     // only the runs actually returned get their text read
     if (isset($r['r'])) { $r['text'] = sd_run_text($id, $r['r']); unset($r['r']); }
     elseif (!isset($r['text'])) $r['text'] = (string)@file_get_contents(sd_hist_dir($id) . "/{$r['start']}.log");
+    // each run's outcome for the details window (a run still going has none yet)
+    $r['result'] = !empty($r['aborted']) ? 'stopped' : (!empty($r['live']) || empty($r['end']) ? '' : sd_result_of_text($r['text']));
   }
   unset($r);
   return $out;
@@ -438,6 +487,21 @@ function sd_save_schedule($id, $freq, $custom) {
   $old = $all[$path] ?? [];
   $all[$path] = ['script' => $path, 'frequency' => $freq, 'id' => $old['id'] ?? ('schedule' . sd_element($id)),
                  'custom' => $freq === 'custom' ? trim($custom) : ($old['custom'] ?? '')];
+  sd_write_schedule($all);
+}
+
+/** Drop a script from User Scripts' schedule entirely (used when the script is deleted). */
+function sd_remove_schedule($id) {
+  $all = sd_json_read(SD_US . '/schedule.json', []);
+  $path = SD_SCRIPTS . "/$id/script";
+  if (!array_key_exists($path, $all)) return;
+  unset($all[$path]);
+  sd_write_schedule($all);
+}
+
+/** Save schedule.json (and its /tmp copy) and rebuild the custom-schedule cron, as User Scripts does. */
+function sd_write_schedule($all) {
+  $file = SD_US . '/schedule.json';
   @copy($file, SD_CFG . '/schedule.backup.json');                     // one-step undo
   $json = json_encode($all, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
   file_put_contents($file, $json);
@@ -452,6 +516,108 @@ function sd_save_schedule($id, $freq, $custom) {
   if ($cron !== '') file_put_contents(SD_US . '/customSchedule.cron', "# Generated cron schedule for user.scripts\n$cron\n");
   else @unlink(SD_US . '/customSchedule.cron');
   exec('/usr/local/sbin/update_cron');
+}
+
+/* ---------- adding and deleting scripts ---------- */
+
+const SD_DELETED = SD_CFG . '/deleted';                     // deleted scripts, kept for undo
+const SD_DELETED_KEEP = 30;
+
+/** A folder name User Scripts accepts (same characters it strips), made unique. */
+function sd_folder_for($title) {
+  $n = sd_plain($title);
+  $n = str_replace(['\\', '/', '*', '?', '.', "'", ';', ':', ',', '|', '+', '=', '<', '>', '[', ']', '"', '!', '&', '(', ')', '#', '%', '$', '`', '{', '}', '~', '^'], '', $n);
+  $n = trim(preg_replace('/\s+/u', ' ', preg_replace('/[^\p{L}\p{N} _-]/u', '', $n)));
+  if ($n === '') $n = 'New Script';
+  $n = mb_substr($n, 0, 80);
+  $f = $n; $i = 2;
+  while (file_exists(SD_SCRIPTS . "/$f")) $f = $n . ' ' . $i++;
+  return $f;
+}
+
+/** Create a script the way User Scripts does (folder, script, name), plus a description and category. */
+function sd_new_script($titleHtml, $desc, $catId) {
+  $title = sd_sanitize_title($titleHtml);
+  if (sd_plain($title) === '') return [false, 'Give the script a name'];
+  $id = sd_folder_for($title);
+  $dir = SD_SCRIPTS . "/$id";
+  if (!@mkdir($dir, 0777, true)) return [false, 'Could not create the script folder'];
+  $plain = sd_plain($title);
+  file_put_contents("$dir/script", "#!/bin/bash\n# $plain\n# Created with Script Deck on " . date('Y-m-d') . "\n\necho \"Hello from $plain\"\n");
+  file_put_contents("$dir/name", $title);
+  if (trim((string)$desc) !== '') file_put_contents("$dir/description", trim((string)$desc));
+  if ((string)$catId !== '') {
+    $raw = sd_cats_raw();
+    if (sd_cats_assign($raw, (string)$catId, 'name' . sd_element($id))) sd_cats_write($raw);
+  }
+  return [true, $id];
+}
+
+/** Delete a script: its folder is MOVED to /boot/config/plugins/script.deck/deleted/ (restorable),
+    and it is removed from the schedule, its category and Script Deck's card settings.
+    Its run history in appdata is left alone. */
+function sd_delete_script($id) {
+  if (!sd_valid_id($id)) return [false, 'Unknown script'];
+  if (sd_running_pid($id)) return [false, 'Stop the script before deleting it'];
+  @mkdir(SD_DELETED, 0777, true);
+  $to = SD_DELETED . '/' . $id . ' (deleted ' . date('Y-m-d H.i.s') . ')';
+  if (!@rename(SD_SCRIPTS . "/$id", $to)) return [false, 'Could not move the script folder'];
+  // remember where it lived, its schedule, category and card, so it can be put back
+  $sched = sd_json_read(SD_US . '/schedule.json', [])[SD_SCRIPTS . "/$id/script"] ?? null;
+  $cat = '';
+  foreach (sd_categories() as $c) if (in_array('name' . sd_element($id), $c['keys'], true)) { $cat = $c['id']; break; }
+  $cards = sd_json_read(SD_CARDS, []);
+  sd_json_write("$to/.script-deck-restore.json", ['id' => $id, 'deleted' => time(), 'schedule' => $sched, 'category' => $cat, 'card' => $cards[$id] ?? null]);
+  sd_remove_schedule($id);
+  $raw = sd_cats_raw(); sd_cats_unassign($raw, 'name' . sd_element($id)); sd_cats_write($raw);
+  if (isset($cards[$id])) { unset($cards[$id]); sd_json_write(SD_CARDS, $cards); }
+  // keep only the newest SD_DELETED_KEEP deleted scripts
+  $old = glob(SD_DELETED . '/*', GLOB_ONLYDIR) ?: [];
+  usort($old, function ($a, $b) { return filemtime($b) <=> filemtime($a); });
+  foreach (array_slice($old, SD_DELETED_KEEP) as $d) sd_rmtree($d);
+  exec('logger ' . escapeshellarg("Script Deck: deleted script '$id' (kept in $to)"));
+  return [true, $to];
+}
+
+/** Deleted scripts that can be put back: newest first. */
+function sd_deleted_list() {
+  $out = [];
+  foreach (glob(SD_DELETED . '/*', GLOB_ONLYDIR) ?: [] as $d) {
+    $info = sd_json_read("$d/.script-deck-restore.json", []);
+    if (empty($info['id'])) continue;
+    $out[] = ['key' => basename($d), 'id' => $info['id'], 'title' => sd_plain((string)@file_get_contents("$d/name")) ?: $info['id'],
+              'deleted' => (int)($info['deleted'] ?? filemtime($d)), 'exists' => file_exists(SD_SCRIPTS . '/' . $info['id'])];
+  }
+  usort($out, function ($a, $b) { return $b['deleted'] <=> $a['deleted']; });
+  return $out;
+}
+
+/** Put a deleted script back where it was, with its schedule, category and card. */
+function sd_restore_script($key) {
+  if ($key === '' || strpbrk($key, "/\\\0") !== false || $key[0] === '.') return [false, 'Unknown item'];
+  $from = SD_DELETED . "/$key";
+  $info = sd_json_read("$from/.script-deck-restore.json", []);
+  $id = (string)($info['id'] ?? '');
+  if ($id === '' || !is_dir($from)) return [false, 'Unknown item'];
+  if (file_exists(SD_SCRIPTS . "/$id")) return [false, "A script called \"$id\" exists again; rename or delete it first"];
+  @unlink("$from/.script-deck-restore.json");
+  if (!@rename($from, SD_SCRIPTS . "/$id")) return [false, 'Could not move the script back'];
+  if (!empty($info['schedule'])) {
+    $all = sd_json_read(SD_US . '/schedule.json', []);
+    $all[SD_SCRIPTS . "/$id/script"] = $info['schedule'];
+    sd_write_schedule($all);
+  }
+  if (!empty($info['category'])) { $raw = sd_cats_raw(); if (sd_cats_assign($raw, $info['category'], 'name' . sd_element($id))) sd_cats_write($raw); }
+  if (!empty($info['card'])) { $cards = sd_json_read(SD_CARDS, []); $cards[$id] = $info['card']; sd_json_write(SD_CARDS, $cards); }
+  return [true, $id];
+}
+
+/** Remove a folder tree - only ever inside Script Deck's own "deleted" folder. */
+function sd_rmtree($d) {
+  if (strpos($d, SD_DELETED . '/') !== 0 || strpos($d, '/../') !== false) return;
+  if (!is_dir($d) || is_link($d)) { @unlink($d); return; }
+  foreach (array_diff(scandir($d) ?: [], ['.', '..']) as $f) sd_rmtree("$d/$f");
+  @rmdir($d);
 }
 
 /* ---------- icons ---------- */
@@ -621,13 +787,14 @@ function sd_list() {
     $pid = sd_running_pid($id);
     $runsToday = 0;
     foreach ($runs as $r) if (($r['start'] ?? 0) >= $today) $runsToday++;
-    $last = null;
+    $last = null; $liveRun = null;
     $done = $pid ? array_slice($runs, 0, -1) : $runs;
-    if ($done) { $l = end($done); $last = ['start' => $l['start'], 'end' => $l['end'], 'aborted' => $l['aborted']]; }
+    if ($done) { $liveRun = end($done); $last = ['start' => $liveRun['start'], 'end' => $liveRun['end'], 'aborted' => $liveRun['aborted']]; }
     if (!$last) {                                          // nothing since boot: use saved history
       $h = sd_hist_index($id);
       if ($h) $last = end($h);
     }
+    if ($last) $last['result'] = sd_last_result($id, $liveRun, $last);   // ok / warn / fail / stopped / ''
     $scripts[] = [
       'id' => $id,
       'title' => $titleHtml,
@@ -650,6 +817,9 @@ function sd_list() {
       'vars' => sd_script_vars($id),
     ];
   }
+  sd_last_result(null, null, null);                       // save the outcome cache
+  $ab = sd_ab_card($cats, $today);
+  if ($ab) $scripts[] = $ab;
   $key = function ($s) { return preg_replace('/^[^\p{L}\p{N}]+/u', '', $s['plain']); };
   usort($scripts, function ($a, $b) use ($key) { return strnatcasecmp($key($a), $key($b)); });
   // Each category lists its scripts in their saved order (the order of its "scripts" array).
@@ -663,6 +833,73 @@ function sd_list() {
   return ['now' => $now, 'scripts' => $scripts,
           'categories' => $cats,
           'catsShared' => is_dir(SD_ENH_DIR), 'history' => sd_hist_ok(), 'freqTexts' => sd_freq_texts(), 'ui' => sd_json_read(SD_UI, ['shut' => []])];
+}
+
+/* A read-only tile for the Appdata Backup plugin: its schedule, last good backup and state,
+   read from the plugin's own files (its status.json on the flash drive, so the backup disk is
+   not woken). It has no run button; clicking it opens the plugin's page. */
+const SD_AB_DIR = '/usr/local/emhttp/plugins/appdata.backup';
+const SD_AB_CFG = '/boot/config/plugins/appdata.backup';
+const SD_AB_ID  = '@appdata.backup';                 // its key in cards.json (edits of the tile)
+function sd_ab_card($cats, $today) {
+  if (!is_dir(SD_AB_DIR)) return null;
+  $st = sd_json_read(SD_AB_CFG . '/status.json', []);
+  $sets = is_array($st['sets'] ?? null) ? $st['sets'] : [];
+  $ts = function ($d) { $x = DateTime::createFromFormat('Ymd_His', (string)$d); return $x ? $x->getTimestamp() : null; };
+  $newest = $sets[0] ?? null;
+  $ok = null;
+  foreach ($sets as $s) if (($s['state'] ?? '') === 'ok') { $ok = $s; break; }
+  $last = null;
+  if ($ok && ($start = $ts($ok['date']))) {
+    // the plugin records how long its latest run took; that is this run's duration only if it is the newest
+    $end = ($ok === $newest && !empty($st['duration'])) ? $start + (int)$st['duration'] : null;
+    $last = ['start' => $start, 'end' => $end, 'aborted' => false];
+  }
+  $warn = ($newest && ($newest['state'] ?? '') !== 'ok') ? 'LAST RUN ' . strtoupper($newest['state'] ?? '?') : '';
+  // schedule: the plugin's own cron line
+  $cron = '';
+  foreach (@file(SD_AB_CFG . '/appdata_backup.cron') ?: [] as $l) {
+    if (preg_match('/^\s*([^#\s]\S*\s+\S+\s+\S+\s+\S+\s+\S+)\s+.*backup\.php/', $l, $m)) { $cron = $m[1]; break; }
+  }
+  $text = $cron !== '' ? sd_cron_text($cron) : 'Not scheduled';
+  // The tile's own settings (edited with its pencil button), over these defaults.
+  $card = sd_json_read(SD_CARDS, [])[SD_AB_ID] ?? [];
+  $title = !empty($card['title']) ? $card['title']
+    : '<span style="font-weight:700">Backup: </span><span style="color:rgb(179, 45, 0);font-weight:700">Appdata</span><br>'
+    . '<span style="font-weight:700">Plugin</span>: <span style="color:rgb(0, 108, 217)">FilesBackup</span>';
+  $icon = !empty($card['icon']['t']) ? $card['icon'] + ['auto' => '']
+    : (is_file(SD_ICONS . '/4a7c937abf55.png') ? ['t' => 'upload', 'v' => '4a7c937abf55.png', 'auto' => ''] : ['t' => 'fa', 'v' => 'shield', 'auto' => '']);
+  // category: the one chosen in its editor, else the first "... Daily" backup category
+  $cat = array_key_exists('cat', $card) ? (string)$card['cat'] : null;
+  if ($cat === null) {
+    $cat = '';
+    foreach ($cats as $c) {
+      $n = sd_plain($c['name']);
+      if (stripos($n, 'backup') !== false && preg_match('/\bdaily$/i', $n)) { $cat = $c['id']; break; }
+    }
+  }
+  $running = file_exists('/tmp/appdata.backup/running');
+  return [
+    'id' => SD_AB_ID,
+    'virtual' => true,
+    'link' => '/Settings/AB.Main',
+    'title' => sd_sanitize_title($title),
+    'plain' => sd_plain($title),
+    'desc' => 'The Appdata Backup plugin (not a script). Click to open its page.',
+    'icon' => $icon,
+    'tint' => $card['tint'] ?? '', 'bg' => array_key_exists('bg', $card) ? sd_hex($card['bg']) : '#f0f7ff',
+    'pinned' => !empty($card['pinned']), 'pinHide' => !empty($card['pinHide']), 'askFirst' => false,
+    'category' => $cat,
+    'schedule' => ['kind' => $cron !== '' ? 'cron' : 'off', 'text' => $text, 'cron' => $cron,
+                   'next' => $cron !== '' ? sd_cron_next($cron, time()) : null, 'freq' => 'custom', 'custom' => $cron],
+    'running' => $running,
+    'runningSince' => null,
+    'last' => $last,
+    'runsToday' => ($last && $last['start'] >= $today) ? 1 : 0,
+    'warn' => $warn,
+    'hasLog' => false,
+    'vars' => sd_script_vars('__none__'),
+  ];
 }
 
 function sd_strip_leading_emoji_html($html) {

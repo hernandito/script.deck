@@ -24,6 +24,7 @@
       (fill ? 'fill="currentColor"' : 'fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"') + '><path d="' + path + '"></path></svg>';
   }
   var I = {
+    ext: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
     play: 'M7 4.5v15l12.5-7.5z', stop: 'M7 7h10v10H7z', x: 'M6 6l12 12M18 6 6 18', chev: 'm6 9 6 6 6-6',
     search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4', edit: 'M4 20h4L19 9l-4-4L4 16z',
     up: 'm6 15 6-6 6 6', down: 'm6 9 6 6 6-6', arrange: 'M7 4v16M7 4 4 7M7 4l3 3M17 20V4M17 20l-3-3M17 20l3-3', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', plus: 'M12 5v14M5 12h14', cog: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4'
@@ -102,9 +103,14 @@
   function dur(a, b) {
     if (!a || !b) return '';
     var s = Math.max(0, b - a);
+    // times are recorded to the second, so 0 means "under a second"
+    if (s < 1) return '<1 s';
     if (s < 60) return s + ' s';
+    if (s < 600) return Math.floor(s / 60) + ' min' + (s % 60 ? ' ' + (s % 60) + ' s' : '');
     if (s < 3600) return Math.round(s / 60) + ' min';
-    return (s / 3600).toFixed(s < 36000 ? 1 : 0) + ' h';
+    var h = Math.floor(s / 3600), mi = Math.round((s % 3600) / 60);
+    if (mi === 60) { h++; mi = 0; }
+    return h + ' h' + (mi ? ' ' + mi + ' min' : '');
   }
   function elapsed(a) {
     var s = Math.max(0, Math.round(Date.now() / 1000 - a));
@@ -177,7 +183,7 @@
     S.data.scripts.forEach(function (s) {
       var html = cardHtml(s);
       if (cardCache[s.id] === html) return;
-      var els = app.querySelectorAll('.sd-card[data-open="' + cssq(s.id) + '"]'), ok = true;
+      var els = app.querySelectorAll('.sd-card[data-cid="' + cssq(s.id) + '"]'), ok = true;
       Array.prototype.forEach.call(els, function (el) {
         if (selectionIn(el) || (mouseDown && el.matches(':hover'))) { ok = false; return; }
         var tmp = document.createElement('div');
@@ -211,15 +217,53 @@
     var st = iconStyle(s);
     return '<span class="' + cls + '"' + (st ? ' style="' + st + '"' : '') + '>' + iconInner(ic) + '</span>';
   }
+  function fullDate(ts) {
+    var d = new Date(ts * 1000);
+    return d.toLocaleDateString(undefined, { weekday: 'short' }) + ' ' + d.toLocaleDateString(undefined, { month: 'short' }) + ' ' + d.getDate();
+  }
+  /* How a finished run ended: ✓ ok (or no verdict printed), ⚠ warnings, ✗ failed, ■ stopped. */
+  function outcome(r) {
+    var k = !r ? '' : r.aborted ? 'stopped' : (r.result || '');
+    return { stopped: { sym: '■', word: 'stopped by user', cls: 'stop' },
+             fail:    { sym: '✗', word: 'failed',          cls: 'fail' },
+             warn:    { sym: '⚠', word: 'finished with warnings', cls: 'stop' } }[k] || { sym: '✓', word: 'finished', cls: 'ok' };
+  }
+  /* "Daily 03:00" -> "Daily", "Weekly, Sun 01:30" / "Sun 05:00" -> "Weekly", "Monthly, day 2 03:30" -> "Monthly". */
+  function schedShort(text) {
+    var t = String(text || ''), m = t.match(/^(.*?)[,\s]*((?:Sun|Mon|Tue|Wed|Thu|Fri|Sat)\b|day \d+)?\s*(\d{1,2}):(\d{2})$/);
+    if (!m) return { label: t, hm: null };
+    var label = m[1].trim() || (m[2] ? (/^day/.test(m[2]) ? 'Monthly' : 'Weekly') : 'Daily');
+    return { label: label, hm: +m[3] * 60 + +m[4] };
+  }
+  /* The schedule after a run: just "Daily" when the run happened at the scheduled time
+     (the time is already shown), else the full schedule. */
+  function schedAfter(s, ts) {
+    var sc = schedShort(s.schedule.text), d = new Date(ts * 1000), at = d.getHours() * 60 + d.getMinutes();
+    if (sc.hm == null) return s.schedule.text;
+    var diff = Math.abs(at - sc.hm); diff = Math.min(diff, 1440 - diff);
+    return diff <= 3 ? sc.label : s.schedule.text;
+  }
   function state(s) {
+    if (s.virtual && !s.running) {
+      // a plugin's tile: the date of its last good backup and how long that run took
+      var G = s.last;
+      if (!G || !G.start) return { ring: 'ring-stop', cls: 'fail', text: '✗ No good backup yet' };
+      var fresh = Date.now() / 1000 - G.start < 36 * 3600 && !s.warn;
+      return { ring: fresh ? 'ring-ok' : 'ring-stop', cls: fresh ? 'ok' : 'stop',
+               text: (fresh ? '✓ ' : '⚠ ') + fullDate(G.start) + (G.end ? ' · ' + dur(G.start, G.end) : '') };
+    }
     if (s.running) return { ring: 'ring-run', cls: 'run', text: 'running ' + (s.runningSince ? elapsed(s.runningSince) : '') };
     var L = s.last;
-    if (L && L.aborted) return { ring: 'ring-stop', cls: 'stop', text: '■ stopped ' + when(L.start) };
     if (L && L.start) {
-      var recent = Date.now() / 1000 - L.start < 86400;
-      return { ring: recent ? 'ring-ok' : '', cls: recent ? 'ok' : '', text: '✓ ' + when(L.start) + (L.end ? ' · ' + dur(L.start, L.end) : '') + ' · ' + s.schedule.text };
+      var o = outcome(L), recent = Date.now() / 1000 - L.start < 86400;
+      if (L.aborted) return { ring: 'ring-stop', cls: 'stop', text: '■ Stopped ' + when(L.start) };
+      var cls = o.cls === 'ok' ? (recent ? 'ok' : '') : o.cls;
+      var ring = o.cls === 'fail' ? 'ring-fail' : o.cls === 'stop' ? 'ring-stop' : (recent ? 'ring-ok' : '');
+      return { ring: ring, cls: cls, text: o.sym + ' ' + when(L.start) + (L.end ? ' · ' + dur(L.start, L.end) : '') + ' · ' + schedAfter(s, L.start) };
     }
-    return { ring: '', cls: '', text: s.schedule.text + (s.schedule.next ? ' · next ' + whenNext(s.schedule.next) : '') };
+    // never ran: "Daily · next tomorrow 04:40" (not the time twice)
+    if (s.schedule.next) return { ring: '', cls: '', text: schedShort(s.schedule.text).label + ' · next ' + whenNext(s.schedule.next) };
+    return { ring: '', cls: '', text: s.schedule.text };
   }
 
   /* ---------- page ---------- */
@@ -383,6 +427,7 @@
       '<label class="sd-chk sd-badgetoggle" title="Show or hide the script counts on the category buttons"><input type="checkbox" id="sd-badges"' + (S.badges === false ? '' : ' checked') + '> Counts</label>' +
       '<button type="button" class="sd-linkbtn" data-allsec="' + (anyOpen ? 'shut' : 'open') + '">' + (anyOpen ? 'Collapse all' : 'Expand all') + '</button></span>';
     h += '<label class="sd-search">' + svg(I.search, 15) + '<input id="sd-q" type="search" placeholder="Find a script  ( / )" aria-label="Find a script" value="' + esc(S.q) + '"></label>';
+    h += '<button type="button" class="sd-btn sd-new" data-newscript title="Add a new script">' + svg(I.plus, 14) + 'New</button>';
     h += '<a class="sd-btn" href="/Settings/Userscripts" title="The original User Scripts page">Classic page</a>';
     h += '<button type="button" class="sd-btn sd-gear" data-managecats aria-label="Manage categories" title="Manage categories: add, rename, delete, reorder"><i class="fa fa-cog" aria-hidden="true"></i></button></div>';
 
@@ -438,8 +483,20 @@
         '<button type="button" data-mv="1" aria-label="Move ' + esc(s.plain) + ' later">▶</button></span></div>' +
         '<div class="sd-title">' + s.title + '</div><div class="sd-stat"><span class="t">⠿ drag to move</span></div></div>';
     }
-    var flag = s.running ? '<span class="sd-flag live">LIVE</span>' : (s.askFirst ? '<span class="sd-flag warn">⚠ ASKS FIRST</span>' : '');
-    return '<div class="sd-card' + (s.running ? ' run' : '') + '"' + (s.bg ? ' style="background:' + esc(s.bg) + '"' : '') +
+    var flag = s.running ? '<span class="sd-flag live">LIVE</span>' : s.warn ? '<span class="sd-flag warn">⚠ ' + esc(s.warn) + '</span>' : (s.askFirst ? '<span class="sd-flag warn">⚠ ASKS FIRST</span>' : '');
+    if (s.virtual) {
+      // Not a script (e.g. the Appdata Backup plugin): the tile opens the plugin's page; no run
+      // button. A small pencil edits the tile itself (title, icon, colours, category, pin).
+      return '<div class="sd-card link' + (s.running ? ' run' : '') + '" data-cid="' + esc(s.id) + '"' +
+        (preview ? '' : ' data-link="' + esc(s.link) + '" tabindex="0" role="link" aria-label="Open the ' + esc(s.plain) + ' page"') +
+        (s.bg ? ' style="background:' + esc(s.bg) + '"' : '') + ' title="' + esc(s.desc) + '">' +
+        '<div class="sd-card-top">' + iconHtml(s, st.ring) + '<span class="sd-vtools">' +
+        (preview ? '' : '<button type="button" class="sd-vedit" data-vedit="' + esc(s.id) + '" aria-label="Edit this tile" title="Edit this tile">' + svg(I.edit, 13) + '</button>') +
+        '<span class="sd-go link" aria-hidden="true">' + svg(I.ext, 14) + '</span></span></div>' +
+        '<div class="sd-title">' + s.title + '</div>' +
+        '<div class="sd-stat ' + st.cls + '">' + flag + '<span class="t">' + esc(st.text) + '</span></div></div>';
+    }
+    return '<div class="sd-card' + (s.running ? ' run' : '') + '" data-cid="' + esc(s.id) + '"' + (s.bg ? ' style="background:' + esc(s.bg) + '"' : '') +
       (preview ? '' : ' tabindex="0" role="button" data-open="' + esc(s.id) + '" aria-label="Open ' + esc(s.plain) + '"') + '>' +
       '<div class="sd-card-top">' + iconHtml(s, st.ring) +
       '<button type="button" class="sd-go' + (s.running ? ' stop' : '') + '"' + (preview ? ' tabindex="-1"' : ' data-' + (s.running ? 'stop' : 'runwatch') + '="' + esc(s.id) + '"') +
@@ -595,7 +652,11 @@
     var status, cls = '';
     if (st.phase === 'starting') { status = 'Starting…'; cls = 'run'; }
     else if (st.phase === 'running') { status = '● Running <span class="el">' + (st.run && st.run.start ? elapsed(st.run.start) : '') + '</span>' + (m.mode === 'live' ? ' · closing this window stops it' : m.mode === 'bg' ? ' · in the background' : ''); cls = 'run'; }
-    else if (st.phase === 'done') { var rr = st.run; status = rr.aborted ? '■ Stopped' : '✓ Finished' + (rr.end ? ' in ' + esc(dur(rr.start, rr.end)) : ''); cls = rr.aborted ? 'stop' : 'ok'; }
+    else if (st.phase === 'done') {
+      var rr = st.run, oc = outcome(rr);
+      status = rr.aborted ? '■ Stopped' : oc.sym + ' ' + oc.word.charAt(0).toUpperCase() + oc.word.slice(1) + (rr.end ? ' in ' + esc(dur(rr.start, rr.end)) : '');
+      cls = oc.cls;
+    }
     else status = st.run ? 'Last run ' + esc(when(st.run.start)) + (st.run.end ? ' · took ' + esc(dur(st.run.start, st.run.end)) : '') : 'Ready to run';
     h += '<div class="sd-rbody"><div class="sd-row sd-rstat"><span class="st ' + cls + '">' + status + '</span>' + fmtSwitch() + '</div>' +
       '<div class="sd-out sd-rout" role="log" aria-live="polite"></div></div>';
@@ -758,8 +819,17 @@
     S.modal = null;
     setTimeout(function () { if (!S.modal && ov) ov.style.display = 'none'; }, 300);
   }
+  /* A plugin tile (not a script) has no log or schedule here: only its Card editor. */
+  function openVirtualEdit(id) {
+    var s = byId(id);
+    if (!s) return;
+    ensureOverlay();
+    S.modal = { kind: 'view', id: id, tab: 'overview', edit: false, etab: 'card', virtual: true, run: null, follow: true, find: '', fmt: null, log: null };
+    startEdit(s);
+    showOverlay();
+  }
   function loadLog() {
-    if (!S.modal || (S.modal.kind !== 'view' && S.modal.kind !== 'run')) return;
+    if (!S.modal || S.modal.virtual || (S.modal.kind !== 'view' && S.modal.kind !== 'run')) return;
     var id = S.modal.id;
     return get({ a: 'log', id: id }).then(function (d) {
       if (!S.modal || S.modal.id !== id) return;
@@ -784,6 +854,8 @@
     var m = S.modal, box = ov.firstChild;
     box.classList.toggle('run', m.kind === 'run');
     if (m.kind === 'cats') { box.innerHTML = catsHtml(); return; }
+    if (m.kind === 'new') { box.innerHTML = newHtml(); return; }
+    if (m.kind === 'trash') { box.innerHTML = trashHtml(); return; }
     var s = byId(m.id);
     if (!s) { closeModal(); return; }
     if (m.kind === 'run') return renderRun(s, soft);
@@ -795,7 +867,7 @@
     var findFocused = document.activeElement && document.activeElement.id === 'sd-find';
     var h = m.edit ? editHead(s) : viewHead(s);
     if (m.edit) {
-      h += '<nav class="sd-mtabs" aria-label="Edit sections">' + ['card', 'schedule', 'script'].map(function (t) {
+      h += '<nav class="sd-mtabs" aria-label="Edit sections">' + (s.virtual ? ['card'] : ['card', 'schedule', 'script']).map(function (t) {
         return '<button type="button" class="sd-tab' + (m.etab === t ? ' on' : '') + '" data-etab="' + t + '">' + { card: 'Card', schedule: 'Schedule', script: 'Script' }[t] + '</button>';
       }).join('') + '</nav><div class="sd-mbody">' + (m.etab === 'card' ? editCard(s) : m.etab === 'script' ? editScript(s) : editSchedule(s)) + '</div>';
     } else {
@@ -867,8 +939,11 @@
     var L = s.last, log = S.modal.log, runs = log ? log.runs : [];
     var h = '<div class="sd-stats">';
     if (s.running) h += '<div><span class="sd-k">Running for</span><strong>' + (s.runningSince ? elapsed(s.runningSince) : '…') + '</strong><span class="sub">started ' + when(s.runningSince) + '</span></div>';
-    else h += '<div><span class="sd-k">Last run</span><strong>' + (L && L.start ? when(L.start) : '—') + '</strong><span class="sub' + (L && !L.aborted ? ' ok' : '') + '">' +
-      (L && L.start ? (L.aborted ? 'stopped by user' : '✓ finished' + (L.end ? ' · ' + dur(L.start, L.end) : '')) : 'no run recorded yet') + '</span></div>';
+    else {
+      var lo = outcome(L);
+      h += '<div><span class="sd-k">Last run</span><strong>' + (L && L.start ? when(L.start) : '—') + '</strong><span class="sub' + (L && L.start ? ' ' + lo.cls : '') + '">' +
+        (L && L.start ? (L.aborted ? '■ stopped by user' : lo.sym + ' ' + lo.word + (L.end ? ' · ' + dur(L.start, L.end) : '')) : 'no run recorded yet') + '</span></div>';
+    }
     h += '<div><span class="sd-k">Next run</span><strong>' + (s.schedule.next ? whenNext(s.schedule.next) : '—') + '</strong><span class="sub">' +
       (s.schedule.next ? nextText(s.schedule.next) : (s.schedule.kind === 'manual' ? 'only when you run it' : 'on an array event')) + '</span></div>';
     h += '<div><span class="sd-k">Runs</span><strong title="' + esc(s.schedule.text) + '">' + esc(s.schedule.text) + '</strong><span class="sub sd-mono">' + esc(s.schedule.cron || '') + '</span></div>';
@@ -881,7 +956,8 @@
       h += '<div class="sd-row"><span class="sd-k">Last ' + last.length + ' runs</span><span class="sd-help">each bar is one run; height is how long it took</span></div><div class="sd-bars" role="img" aria-label="Recent runs">';
       last.forEach(function (r, i) {
         var d = (r.end || r.start) - r.start, hgt = 6 + Math.round(30 * d / max);
-        h += '<span class="' + (r.aborted ? 'ab' : (i === last.length - 1 ? 'last' : '')) + '" style="height:' + hgt + 'px" title="' + esc(when(r.start) + (r.end ? ' · ' + dur(r.start, r.end) : '')) + '"></span>';
+        var ro = outcome(r);
+        h += '<span class="' + (r.aborted ? 'ab' : ro.cls === 'fail' ? 'fl' : (i === last.length - 1 ? 'last' : '')) + '" style="height:' + hgt + 'px" title="' + esc(ro.sym + ' ' + when(r.start) + (r.end ? ' · ' + dur(r.start, r.end) : '') + ' · ' + ro.word) + '"></span>';
       });
       h += '</div><div class="sd-row sd-help"><span>' + when(last[0].start) + '</span><span>' + when(last[last.length - 1].start) + '</span></div>';
     }
@@ -913,7 +989,8 @@
     for (var i = log.runs.length - 1; i >= 0; i--) {
       var r = log.runs[i], g = r.start >= day ? 'Today' : r.start >= day - 86400 ? 'Yesterday' : 'Earlier';
       if (g !== group) { h += '<div class="grp">' + g + '</div>'; group = g; }
-      h += '<button type="button" class="sd-run' + (m.run === i ? ' on' : '') + '" data-runi="' + i + '"><span class="sd-dot' + (r.live ? ' run' : r.aborted ? ' ab' : '') + '">' + (r.live ? '●' : r.aborted ? '■' : '✓') + '</span>' +
+      var oi = outcome(r);
+      h += '<button type="button" class="sd-run' + (m.run === i ? ' on' : '') + '" data-runi="' + i + '" title="' + esc(r.live ? 'running' : oi.word) + '"><span class="sd-dot' + (r.live ? ' run' : r.aborted ? ' ab' : oi.cls === 'fail' ? ' fl' : oi.cls === 'stop' ? ' ab' : '') + '">' + (r.live ? '●' : oi.sym) + '</span>' +
         '<span>' + esc(g === 'Earlier' ? when(r.start) : hm(r.start)) + '</span><span class="d">' + (r.live ? 'live' : esc(dur(r.start, r.end))) + '</span></button>';
     }
     h += '<p class="sd-help" style="margin:auto 0 0;padding:10px">' + (log.history ? 'The last 60 runs are kept in appdata, so they survive reboots.' : 'Runs are kept until the next reboot.') + '</p></div>';
@@ -924,7 +1001,8 @@
       '<button type="button" class="sd-btn sm" data-download>Download</button>' +
       '<button type="button" class="sd-btn sm danger" data-clearlog' + (log.running ? ' disabled' : '') + ' title="Delete User Scripts\' current log (runs since the last reboot)">Clear</button></div>' +
       '<div class="sd-row" style="font-size:12.5px"><strong>' + esc(when(r2.start)) + (r2.live ? ' · running ' + elapsed(r2.start) : (r2.end ? ' · finished in ' + esc(dur(r2.start, r2.end)) : '')) + '</strong>' +
-      (r2.live ? '<span style="color:var(--run);font-weight:600">● live</span>' : r2.aborted ? '<span style="color:#b45309;font-weight:600">■ stopped by user</span>' : '<span style="color:#14632f;font-weight:600">✓ finished</span>') + '</div>' +
+      (r2.live ? '<span style="color:var(--run);font-weight:600">● live</span>'
+        : '<span style="color:' + ({ ok: '#14632f', stop: '#b45309', fail: '#b91c1c' })[outcome(r2).cls] + ';font-weight:600">' + outcome(r2).sym + ' ' + outcome(r2).word + '</span>') + '</div>' +
       '<div class="sd-out" role="log" aria-live="polite"></div></div></div>';
     return h;
   }
@@ -954,7 +1032,8 @@
     var s = byId(S.modal.id), d = S.modal.draft;
     var icon = d.icon || (s.icon.auto ? s.icon : { t: 'fa', v: 'terminal' });
     return { id: s.id, title: d.title, plain: '', desc: d.desc, icon: icon, tint: d.tint, bg: d.bg, pinned: d.pinned, askFirst: d.askFirst,
-      running: false, last: s.last, schedule: s.schedule, runsToday: s.runsToday };
+      running: false, last: s.last, schedule: s.schedule, runsToday: s.runsToday,
+      virtual: s.virtual, link: s.link, warn: s.warn };
   }
   function editHead(s) {
     return '<div class="sd-edithead"><div style="display:flex;flex-direction:column;gap:6px"><span class="sd-k" style="color:var(--muted)">Editing · preview</span>' +
@@ -997,9 +1076,11 @@
       '<button type="button" class="sd-tbb" data-cmd="removeFormat" style="font-weight:500;color:var(--ink2)">Clear formatting</button></div>';
     if (d.emojiOpen) { h += '<div class="sd-emojis">'; EMOJI.forEach(function (e) { h += '<button type="button" data-insert="' + e + '">' + e + '</button>'; }); h += '</div>'; }
     h += '<div id="sd-rich" class="sd-rich" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Title" spellcheck="false">' + d.title + '</div>' +
-      '<span class="sd-help">Select words, then pick a style or colour. Press Enter for a new line. The folder <span class="sd-mono">' + esc(s.id) + '</span> is not renamed; the title is saved to its <span class="sd-mono">name</span> file, so the classic page shows it too.</span></div>';
+      '<span class="sd-help">Select words, then pick a style or colour. Press Enter for a new line. ' +
+      (s.virtual ? 'This tile belongs to a plugin, not a script: its look is saved in Script Deck only.'
+                 : 'The folder <span class="sd-mono">' + esc(s.id) + '</span> is not renamed; the title is saved to its <span class="sd-mono">name</span> file, so the classic page shows it too.') + '</span></div>';
 
-    h += '<label class="sd-field"><span class="sd-k">Description</span><input class="sd-input" id="sd-desc" type="text" value="' + esc(d.desc) + '"></label>';
+    if (!s.virtual) h += '<label class="sd-field"><span class="sd-k">Description</span><input class="sd-input" id="sd-desc" type="text" value="' + esc(d.desc) + '"></label>';
 
     var icons = S.modal.icons || { docker: [], plugins: [], fa: [], uploads: [] };
     h += '<div class="sd-field sd-drop" id="sd-drop"><div class="sd-inline" style="gap:12px"><span class="sd-k">Icon</span><div class="sd-seg" role="tablist" aria-label="Icon source">';
@@ -1043,8 +1124,10 @@
       cats.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === d.category ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('') + '</select></label>' +
       '<label class="sd-chk"><input type="checkbox" id="sd-pinned"' + (d.pinned ? ' checked' : '') + '> 📌 Pin to top</label>' +
       '<label class="sd-chk' + (d.pinned ? '' : ' off') + '" title="Only applies while the script is pinned"><input type="checkbox" id="sd-pinshow"' + (d.pinShow ? ' checked' : '') + (d.pinned ? '' : ' disabled') + '> Also show in its category</label>' +
-      '<label class="sd-chk"><input type="checkbox" id="sd-ask"' + (d.askFirst ? ' checked' : '') + '> Ask before running</label></div>' +
-      '<p class="sd-help" style="margin-top:10px">A pinned script is shown in Pinned and, unless you untick “Also show in its category”, in its category too. Unpinned, it is always back in its category.' + (S.data.catsShared ? ' Categories are shared with User Scripts Enhanced.' : '') + '</p>';
+      (s.virtual ? '' : '<label class="sd-chk"><input type="checkbox" id="sd-ask"' + (d.askFirst ? ' checked' : '') + '> Ask before running</label>') + '</div>' +
+      '<p class="sd-help" style="margin-top:10px">A pinned script is shown in Pinned and, unless you untick “Also show in its category”, in its category too. Unpinned, it is always back in its category.' + (S.data.catsShared ? ' Categories are shared with User Scripts Enhanced.' : '') + '</p>' +
+      (s.virtual ? '' : '<div class="sd-danger"><div><strong>Delete this script</strong><span class="sd-help">Removed from User Scripts, its schedule and category. It can be restored from ⚙ › Deleted scripts.</span></div>' +
+        '<button type="button" class="sd-btn danger" data-delscript' + (s.running ? ' disabled title="Stop it first"' : '') + '>' + svg(I.trash, 14) + 'Delete script</button></div>');
     return h;
   }
   function suggest(s, icons) {
@@ -1178,6 +1261,7 @@
       // Saved on the server: leave edit mode right away, then fetch fresh data.
       m.edit = false; m.dirty = false;
       toast('Saved');
+      if (m.virtual) { if (S.modal === m) closeModal(); refresh(); return; }
       try { if (S.modal === m) renderModal(); } catch (er) { console.error(er); }
       refresh().then(function () { try { if (S.modal === m && !m.edit) renderModal(true); } catch (er) { console.error(er); } });
     }, function (e) {
@@ -1214,6 +1298,76 @@
     renderModal();
     showOverlay();
   }
+  /* ---------- new script / deleted scripts ---------- */
+  function openNew() {
+    ensureOverlay();
+    var cat = S.tab && S.tab !== 'all' && S.tab !== 'pinned' && S.tab !== 'other' && !/^g:/.test(S.tab) ? S.tab : '';
+    S.modal = { kind: 'new', name: '', desc: '', category: cat, busy: false, dirty: false };
+    renderModal();
+    showOverlay();
+    setTimeout(function () { var i = $('#sd-newname', ov); if (i) i.focus(); }, 60);
+  }
+  function newHtml() {
+    var m = S.modal, cats = (S.data.categories || []).filter(function (c) { return !c.parent; });
+    return '<div class="sd-mh"><div style="flex:1"><h2>New script</h2><p>Creates it in User Scripts, so it also shows on the classic page. You write the script next.</p></div>' +
+      '<button type="button" class="sd-x" data-close aria-label="Close">' + svg(I.x, 16) + '</button></div><div class="sd-mbody">' +
+      '<label class="sd-field"><span class="sd-k">Name</span><input class="sd-input" id="sd-newname" type="text" maxlength="80" value="' + esc(m.name) + '" placeholder="e.g. Backup - Photos - Weekly"></label>' +
+      '<label class="sd-field"><span class="sd-k">Description</span><input class="sd-input" id="sd-newdesc" type="text" value="' + esc(m.desc) + '" placeholder="Optional: what it does"></label>' +
+      '<label class="sd-field"><span class="sd-k">Category</span><select class="sd-select" id="sd-newcat"><option value="">' + esc(otherName()) + ' (no category)</option>' +
+      cats.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === m.category ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('') + '</select></label>' +
+      '<p class="sd-help">Its folder is named after it (characters User Scripts can’t use are left out). Title colours, icon and schedule can be set afterwards.</p></div>' +
+      '<div class="sd-catfoot"><span class="push"><button type="button" class="sd-btn" data-close>Cancel</button>' +
+      '<button type="button" class="sd-btn accent" data-newcreate' + (m.busy ? ' disabled' : '') + '>' + (m.busy ? 'Creating…' : 'Create and edit') + '</button></span></div>';
+  }
+  function createNew() {
+    var m = S.modal;
+    if (!m.name.trim()) { toast('Give the script a name', true); var i = $('#sd-newname', ov); if (i) i.focus(); return; }
+    m.busy = true; renderModal();
+    post({ a: 'add', title: esc(m.name.trim()), desc: m.desc, category: m.category }).then(function (r) {
+      m.dirty = false;
+      return refresh().then(function () {
+        toast('Created ' + m.name.trim());
+        S.modal = null;
+        openModal(r.id);
+        var s = byId(r.id);
+        if (s) { startEdit(s); S.modal.etab = 'script'; renderModal(); }     // straight to writing it
+      });
+    }).catch(function (e) { m.busy = false; renderModal(); toast(e.message, true); });
+  }
+  function deleteScript(id) {
+    var s = byId(id);
+    if (!s) return;
+    if (!confirm('Delete “' + s.plain + '”?\n\nIt is removed from User Scripts, its schedule and its category. ' +
+                 'You can put it back from Categories (⚙) › Deleted scripts.')) return;
+    if (S.modal) { S.modal.dirty = false; }
+    post({ a: 'delete', id: id }).then(function () {
+      closeModal();
+      toast('Deleted ' + s.plain + ' · restore it from ⚙ › Deleted scripts');
+      refresh();
+    }).catch(function (e) { toast(e.message, true); });
+  }
+  function openTrash() {
+    ensureOverlay();
+    S.modal = { kind: 'trash', items: null, dirty: false };
+    renderModal();
+    showOverlay();
+    get({ a: 'deleted' }).then(function (d) { if (S.modal && S.modal.kind === 'trash') { S.modal.items = d.items || []; renderModal(); } });
+  }
+  function trashHtml() {
+    var m = S.modal;
+    var h = '<div class="sd-mh"><div style="flex:1"><h2>Deleted scripts</h2><p>The last ' + 30 + ' deleted scripts are kept on the flash drive. Restore puts one back with its schedule, category and tile settings.</p></div>' +
+      '<button type="button" class="sd-x" data-close aria-label="Close">' + svg(I.x, 16) + '</button></div><div class="sd-mbody">';
+    if (!m.items) return h + '<div class="sd-empty">Loading…</div></div>';
+    if (!m.items.length) return h + '<div class="sd-empty">No deleted scripts.</div></div>';
+    h += '<ul class="sd-catlist">';
+    m.items.forEach(function (it) {
+      h += '<li class="sd-catrow"><span style="flex:1;min-width:0"><strong>' + esc(it.title) + '</strong><br><span class="sd-help">deleted ' + esc(when(it.deleted)) + '</span></span>' +
+        (it.exists ? '<span class="sd-help" title="A script with the same folder name exists now">name in use</span>'
+                   : '<button type="button" class="sd-btn sm" data-restore="' + esc(it.key) + '">Restore</button>') + '</li>';
+    });
+    return h + '</ul></div>';
+  }
+
   function catsHtml() {
     var m = S.modal;
     var h = '<div class="sd-mh"><div style="flex:1"><h2>Categories</h2><p>Add, rename, delete, or drag to reorder. Deleting a category keeps its scripts; they move to “' + esc(otherName()) + '”.' +
@@ -1234,6 +1388,7 @@
     h += '</ul><p class="sd-help" style="margin:12px 2px 0">Tip: start a name with an emoji, e.g. “💾 Backups”. Categories named like “Backups - Daily” and “Backups - Weekly” share one “Backups” button on the main page, with a section for each.</p></div>' +
       // The buttons stay pinned to the bottom of the window; only the list scrolls.
       '<div class="sd-catfoot"><button type="button" class="sd-btn" data-cadd>' + svg(I.plus, 14) + 'Add category</button>' +
+      '<button type="button" class="sd-btn" data-trash title="Put back a script you deleted">' + svg(I.trash, 14) + 'Deleted scripts</button>' +
       '<span class="push"><button type="button" class="sd-btn" data-close>Cancel</button><button type="button" class="sd-btn accent" data-csave>Save</button></span></div>';
     return h;
   }
@@ -1255,13 +1410,19 @@
 
   /* ---------- events ---------- */
   function onClick(e) {
-    var t = e.target.closest('button, a, [data-open], label');
+    var t = e.target.closest('button, a, [data-open], [data-link], label');
     if (!t) return;
     var ds = t.dataset;
+    if (ds.vedit) { e.stopPropagation(); openVirtualEdit(ds.vedit); return; }
+    if (ds.link && t.classList.contains('sd-card')) {
+      if (selectionIn(t)) return;
+      location.href = ds.link; return;
+    }
     if (ds.tab) { S.tab = ds.tab; save('tab', S.tab); renderPage(); return; }
     if (ds.sec) { var sh = !S.shut[ds.sec]; toggleSection(ds.sec, sh); return; }
     if (ds.allsec) { var shut = ds.allsec === 'shut'; flatSecs().forEach(function (x) { toggleSection(x.key, shut); }); return; }
     if (ds.managecats !== undefined) return openCats();
+    if (ds.newscript !== undefined) return openNew();
     if (ds.arrange) { S.reorder = ds.arrange; renderPage(); return; }
     if (ds.arrcancel !== undefined) { S.reorder = null; renderPage(); return; }
     if (ds.arrdone) { saveOrder(ds.arrdone); return; }
@@ -1287,7 +1448,19 @@
       if (ds.fmt) { m.fmt = ds.fmt; S.fmtPref = ds.fmt; post({ a: 'ui', fmt: ds.fmt }).catch(function () {}); return renderModal(true); }
       return;
     }
+    if (m.kind === 'new') { if (ds.newcreate !== undefined) return createNew(); return; }
+    if (m.kind === 'trash') {
+      if (ds.restore) {
+        t.disabled = true;
+        return post({ a: 'restore', key: ds.restore }).then(function (r) {
+          toast('Restored ' + r.id);
+          return refresh().then(function () { return get({ a: 'deleted' }); }).then(function (d) { if (S.modal && S.modal.kind === 'trash') { S.modal.items = d.items || []; renderModal(); } });
+        }).catch(function (er) { t.disabled = false; toast(er.message, true); });
+      }
+      return;
+    }
     if (m.kind === 'cats') {
+      if (ds.trash !== undefined) { if (m.dirty && !confirm('Discard your category changes?')) return; m.dirty = false; return openTrash(); }
       if (!m.list) return;
       if (ds.cadd !== undefined) { m.list.push({ id: '', name: 'New category', count: 0 }); m.dirty = true; renderModal(); var ins = ov.querySelectorAll('[data-cname]'); var last = ins[ins.length - 1]; if (last) { last.focus(); last.select(); } return; }
       if (ds.cup) { var i = +ds.cup; m.list.splice(i - 1, 0, m.list.splice(i, 1)[0]); m.dirty = true; return renderModal(); }
@@ -1309,7 +1482,12 @@
       return post({ a: 'clearLog', id: m.id }).then(function () { m.run = null; loadLog(); refresh(); }).catch(function (er) { toast(er.message, true); });
     }
     if (ds.edit !== undefined) return startEdit(byId(m.id));
-    if (ds.cancel !== undefined) { if (m.dirty && !confirm('Discard your changes?')) return; m.edit = false; m.dirty = false; return renderModal(); }
+    if (ds.delscript !== undefined) return deleteScript(m.id);
+    if (ds.cancel !== undefined) {
+      if (m.dirty && !confirm('Discard your changes?')) return;
+      m.edit = false; m.dirty = false;
+      return m.virtual ? closeModal() : renderModal();
+    }
     if (ds.save !== undefined) return saveEdit();
     if (ds.etab) { var rich = $('#sd-rich', ov); if (rich) m.draft.title = rich.innerHTML; m.etab = ds.etab; renderModal(); if (m.etab === 'schedule') previewCron(); return; }
     if (ds.freq && m.draft) { m.draft.freq = ds.freq; m.dirty = true; return renderEditBody(); }
@@ -1359,6 +1537,7 @@
   function onKey(e) {
     if (e.target.id === 'sd-emoji-in' && e.key === 'Enter') { e.preventDefault(); useOwnEmoji(); return; }
     if (e.target.id === 'sd-arg' && e.key === 'Enter') { e.preventDefault(); startRun('live'); return; }
+    if ((e.target.id === 'sd-newname' || e.target.id === 'sd-newdesc') && e.key === 'Enter') { e.preventDefault(); createNew(); return; }
     if (e.target.id === 'sd-rich' && e.key === 'Enter') { e.preventDefault(); document.execCommand('insertLineBreak'); changed(); }
   }
   function onInput(e) {
@@ -1366,6 +1545,8 @@
     if (t.id === 'sd-q') { S.q = t.value; renderPage(); return; }
     if (!m) return;
     if (t.id === 'sd-arg' && m.ask) { m.ask.value = t.value; return; }
+    if (t.id === 'sd-newname') { m.name = t.value; m.dirty = !!t.value.trim(); return; }
+    if (t.id === 'sd-newdesc') { m.desc = t.value; return; }
     if (t.dataset && t.dataset.cname !== undefined) { m.list[+t.dataset.cname].name = t.value; m.dirty = true; return; }
     if (t.id === 'sd-find') { m.find = t.value; renderModal(true); return; }
     if (t.id === 'sd-rich') return changed();
@@ -1381,6 +1562,7 @@
   }
   function onChange(e) {
     var t = e.target, m = S.modal;
+    if (t.id === 'sd-newcat' && m) { m.category = t.value; return; }
     if (t.id === 'sd-badges') {                     // counts on the category buttons: fade, keep the layout
       S.badges = t.checked;
       var nav = $('.sd-cats', app); if (nav) nav.classList.toggle('nobadges', !S.badges);
@@ -1471,6 +1653,8 @@
   app.addEventListener('keydown', function (e) {
     var c = e.target.closest && e.target.closest('[data-open]');
     if (c && (e.key === 'Enter' || e.key === ' ') && e.target === c) { e.preventDefault(); openModal(c.dataset.open); }
+    var l = e.target.closest && e.target.closest('[data-link]');
+    if (l && (e.key === 'Enter' || e.key === ' ') && e.target === l) { e.preventDefault(); location.href = l.dataset.link; }
   });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && S.modal) { e.preventDefault(); if (S.modal.kind === 'run') closeRun(); else closeModal(); return; }
