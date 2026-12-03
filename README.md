@@ -53,26 +53,19 @@ It works **on top of** User Scripts: your scripts, their schedules and their log
 
 <p align="left">
   <img src="screenshots/run-window.png" alt="The run window streaming a script's output live" width="900"><br>
-  <sub><b>Live script output</b></sub>
+  <sub><b>Live script output</b></sub><br>
 </p>
 
 <p align="left">
   <img src="screenshots/details.png" alt="A script's details: last and next run, recent runs and the latest output" width="792"><br>
-  <sub><b>View script's status</b></sub>
+  <sub><b>View script's status</b></sub><br>
 </p>
 
-<table>
-  <tr>
-    <td align="left" valign="top" width="50%">
       <img src="screenshots/edit-card.png" alt="Editing a tile: formatted title, icon picker, colours and category"><br>
-      <sub><b>Edit Script Card</b></sub>
-    </td>
-    <td align="left" valign="top" width="50%">
+      <sub><b>Edit Script Card</b></sub><br>
+
       <img src="screenshots/schedule.png" alt="The schedule builder with a preview of the next runs"><br>
-      <sub><b>Adjust script schedule</b></sub>
-    </td>
-  </tr>
-</table>
+      <sub><b>Adjust script schedule</b></sub><br>
 
 ## Show success or failure
 
