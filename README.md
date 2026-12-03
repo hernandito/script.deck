@@ -55,11 +55,13 @@ It works **on top of** User Scripts: your scripts, their schedules and their log
   <img src="screenshots/run-window.png" alt="The run window streaming a script's output live" width="900"><br>
   <sub><b>Live script output</b></sub>
 </p>
+<p>&nbsp;</p>
 
 <p align="left">
   <img src="screenshots/details.png" alt="A script's details: last and next run, recent runs and the latest output" width="792"><br>
   <sub><b>View script's status</b></sub>
 </p>
+<p>&nbsp;</p>
 
 <table>
   <tr>
