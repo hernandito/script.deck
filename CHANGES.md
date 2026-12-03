@@ -1,11 +1,4 @@
-- New: add scripts ("+ New" in the top bar) and delete them (Edit › Card › Delete script). Deleted scripts are kept on the flash drive and can be restored, with their schedule, category and tile, from ⚙ › Deleted scripts.
-- Runs now show how they ended, not just that they finished: ✓ ok, ⚠ warnings, ✗ failed (from the script's own "RESULT: …" line or phrases like "finished with errors"), ■ stopped - on tiles, in the run window and in the run history.
-- Tile status lines no longer repeat the time ("✓ 03:00 · 13 min · Daily", "Daily · next tomorrow 04:40"); clearer durations ("4 min 56 s", "3 h 25 min", "<1 s").
-- New: an Appdata Backup plugin tile (in the Daily backups category) showing its last good backup; clicking it opens the plugin's page. It has no run button; its pencil edits the tile (title, icon, colours, category, pin).
-- Look: sub-category headings (e.g. Daily / Weekly / Monthly) are shown as grey labels; section headings sit a little further in; tiles are spaced closer together.
-- Top bar: "Counts" toggle (fades the number badges on the category buttons) and "Collapse all" now sit left of the search box; the category settings gear sits right of "Classic page".
-- Categories nest up to 3 levels deep: name them "A - B - C" (e.g. "Backups - Daily - Appdata"); a category named exactly like a group shows its tiles under that heading.
-- iPad/Mac: fixed stretched spacing in titles and numbers when the Windows/Apple emoji style is on.
-- Wider tiles; small layout tweaks.
-- Fixed: scripts that print a lot (e.g. rsync backups) showed no runs; the whole log is now indexed.
-- Pinned scripts get "Also show in its category"; scripts with a question (#argumentDescription) ask it in the run window first.
+- New look for the page frame, shared with Plugin Deck and Backup Check: the top bar is its own compact grey bar, "New" is the orange primary button, and the buttons and search box line up without offsets.
+- Category buttons sit in a light filter track; the chosen category is in a pale orange tint, and each count is a round badge inside its button.
+- The page title is now "User Scripts".
+- Tiles, sections, the run window and the editors are unchanged.

@@ -421,7 +421,7 @@
     var active = document.activeElement && document.activeElement.id === 'sd-q';
     var v = buildView(), secs = v.secs;
     var anyOpen = flatSecs(secs).some(function (x) { return !S.shut[x.key]; });
-    var h = '<div class="sd-top"><h1>Scripts</h1><span id="sd-chips" style="display:contents">' + chipsHtml() + '</span>';
+    var h = '<div class="sd-top"><h1>User Scripts</h1><span id="sd-chips" style="display:contents">' + chipsHtml() + '</span>';
     // "Counts" and "Collapse all" sit just left of the search box
     h += '<span class="sd-toptools">' +
       '<label class="sd-chk sd-badgetoggle" title="Show or hide the script counts on the category buttons"><input type="checkbox" id="sd-badges"' + (S.badges === false ? '' : ' checked') + '> Counts</label>' +

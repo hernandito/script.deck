@@ -419,3 +419,27 @@ section.sd-sec > div.sd-sh{margin-left:18px}
   .sd-log{flex-direction:column}.sd-runs{width:auto;flex:none;max-height:160px;border-right:0;border-bottom:1px solid var(--line2)}
   .sd-dl{grid-template-columns:1fr}
 }
+
+/* ===== Deck Style: the page frame shared with hernandito's other plugins (Plugin Deck, Backup Check…).
+   Only the top bar and the category row; tiles, sections and windows keep Script Deck's own look. ===== */
+/* Top bar: its own grey bar, compact, crisp corners; no negative-margin nudges. */
+.sd .sd-top{background:#e5e5e5;border:1px solid #b4b4b4;border-radius:6px;padding:8px 14px;margin:0 0 10px;gap:10px 12px}
+.sd .sd-top h1{font-size:20px;font-weight:700;letter-spacing:-.01em}
+.sd .sd-top .sd-chip{font-size:12px;padding:4px 10px}
+.sd .sd-toptools,.sd .sd-search{margin-top:0}
+.sd .sd-search{height:32px;border-radius:9px;border-color:#b4b4b4}
+:is(.sd,.sd-ov) .sd-top .sd-btn{height:32px;margin:0!important;border-radius:9px;border-color:#b4b4b4!important;font-size:13px}
+:is(.sd,.sd-ov) .sd-top .sd-btn.sd-new{background:#d45e0b!important;border-color:#d45e0b!important;color:#fff!important}
+:is(.sd,.sd-ov) .sd-top .sd-btn.sd-new:hover{background:#b04c06!important;color:#fff!important}
+:is(.sd,.sd-ov) .sd-top .sd-btn.sd-gear{width:32px;padding:0!important;justify-content:center}
+/* Category row: the Deck filter track, the chosen category in a pale orange tint, the count inside each
+   button. Buttons are 28px (taller than the other plugins' 22px) because category names carry icons. */
+.sd .sd-cats{background:#f6f6f6;border:1px solid #b4b4b4;border-radius:8px;padding:5px 6px!important;margin:0 0 12px;gap:6px}
+.sd .sd-cats .sd-cat{height:28px;padding:0 10px;border-radius:6px;border:1px solid transparent!important;background:transparent!important;
+  color:#444!important;font-size:12.5px;font-weight:500;gap:6px;line-height:1}
+/* The name clips its overflow (for the … on long names); a normal line height keeps tall emoji inside it. */
+.sd .sd-cats .sd-cat .nm{line-height:1.45;padding:1px 0}
+.sd .sd-cats .sd-cat:hover{background:#f1f1f1!important;color:#1d1d1d!important}
+.sd .sd-cats .sd-cat.on,.sd .sd-cats .sd-cat.on:hover{background:#fdf0d8!important;border-color:#f0cf96!important;color:#8a4b06!important;font-weight:600}
+.sd .sd-cats .sd-badge,.sd .sd-cats .sd-cat.on .sd-badge{margin:0;min-width:18px;height:16px;padding:0 5px;border-radius:999px;background:#e5f9ff;
+  border:1px solid #a9d3e3;color:#36505a;font-size:10.5px;font-weight:700;line-height:1}

@@ -1,7 +1,7 @@
 <?xml version='1.0' standalone='yes'?>
 <!DOCTYPE PLUGIN [
 <!ENTITY name    "script.deck">
-<!ENTITY version "2026.11.22">
+<!ENTITY version "2026.12.03">
 <!ENTITY plugdir "/usr/local/emhttp/plugins/script.deck">
 <!ENTITY cfgdir  "/boot/config/plugins/script.deck">
 <!ENTITY pluginURL "https://raw.githubusercontent.com/hernandito/script.deck/main/script.deck.plg">
@@ -10,17 +10,10 @@
 
 <CHANGES>
 ###&version;
-- New: add scripts ("+ New" in the top bar) and delete them (Edit › Card › Delete script). Deleted scripts are kept on the flash drive and can be restored, with their schedule, category and tile, from ⚙ › Deleted scripts.
-- Runs now show how they ended, not just that they finished: ✓ ok, ⚠ warnings, ✗ failed (from the script's own "RESULT: …" line or phrases like "finished with errors"), ■ stopped - on tiles, in the run window and in the run history.
-- Tile status lines no longer repeat the time ("✓ 03:00 · 13 min · Daily", "Daily · next tomorrow 04:40"); clearer durations ("4 min 56 s", "3 h 25 min", "&lt;1 s").
-- New: an Appdata Backup plugin tile (in the Daily backups category) showing its last good backup; clicking it opens the plugin's page. It has no run button; its pencil edits the tile (title, icon, colours, category, pin).
-- Look: sub-category headings (e.g. Daily / Weekly / Monthly) are shown as grey labels; section headings sit a little further in; tiles are spaced closer together.
-- Top bar: "Counts" toggle (fades the number badges on the category buttons) and "Collapse all" now sit left of the search box; the category settings gear sits right of "Classic page".
-- Categories nest up to 3 levels deep: name them "A - B - C" (e.g. "Backups - Daily - Appdata"); a category named exactly like a group shows its tiles under that heading.
-- iPad/Mac: fixed stretched spacing in titles and numbers when the Windows/Apple emoji style is on.
-- Wider tiles; small layout tweaks.
-- Fixed: scripts that print a lot (e.g. rsync backups) showed no runs; the whole log is now indexed.
-- Pinned scripts get "Also show in its category"; scripts with a question (#argumentDescription) ask it in the run window first.
+- New look for the page frame, shared with Plugin Deck and Backup Check: the top bar is its own compact grey bar, "New" is the orange primary button, and the buttons and search box line up without offsets.
+- Category buttons sit in a light filter track; the chosen category is in a pale orange tint, and each count is a round badge inside its button.
+- The page title is now "User Scripts".
+- Tiles, sections, the run window and the editors are unchanged.
 </CHANGES>
 
 <!-- Start clean, keep settings (cards.json, icons) on the flash drive. -->
@@ -478,6 +471,30 @@ section.sd-sec > div.sd-sh{margin-left:18px}
   .sd-log{flex-direction:column}.sd-runs{width:auto;flex:none;max-height:160px;border-right:0;border-bottom:1px solid var(--line2)}
   .sd-dl{grid-template-columns:1fr}
 }
+
+/* ===== Deck Style: the page frame shared with hernandito's other plugins (Plugin Deck, Backup Check…).
+   Only the top bar and the category row; tiles, sections and windows keep Script Deck's own look. ===== */
+/* Top bar: its own grey bar, compact, crisp corners; no negative-margin nudges. */
+.sd .sd-top{background:#e5e5e5;border:1px solid #b4b4b4;border-radius:6px;padding:8px 14px;margin:0 0 10px;gap:10px 12px}
+.sd .sd-top h1{font-size:20px;font-weight:700;letter-spacing:-.01em}
+.sd .sd-top .sd-chip{font-size:12px;padding:4px 10px}
+.sd .sd-toptools,.sd .sd-search{margin-top:0}
+.sd .sd-search{height:32px;border-radius:9px;border-color:#b4b4b4}
+:is(.sd,.sd-ov) .sd-top .sd-btn{height:32px;margin:0!important;border-radius:9px;border-color:#b4b4b4!important;font-size:13px}
+:is(.sd,.sd-ov) .sd-top .sd-btn.sd-new{background:#d45e0b!important;border-color:#d45e0b!important;color:#fff!important}
+:is(.sd,.sd-ov) .sd-top .sd-btn.sd-new:hover{background:#b04c06!important;color:#fff!important}
+:is(.sd,.sd-ov) .sd-top .sd-btn.sd-gear{width:32px;padding:0!important;justify-content:center}
+/* Category row: the Deck filter track, the chosen category in a pale orange tint, the count inside each
+   button. Buttons are 28px (taller than the other plugins' 22px) because category names carry icons. */
+.sd .sd-cats{background:#f6f6f6;border:1px solid #b4b4b4;border-radius:8px;padding:5px 6px!important;margin:0 0 12px;gap:6px}
+.sd .sd-cats .sd-cat{height:28px;padding:0 10px;border-radius:6px;border:1px solid transparent!important;background:transparent!important;
+  color:#444!important;font-size:12.5px;font-weight:500;gap:6px;line-height:1}
+/* The name clips its overflow (for the … on long names); a normal line height keeps tall emoji inside it. */
+.sd .sd-cats .sd-cat .nm{line-height:1.45;padding:1px 0}
+.sd .sd-cats .sd-cat:hover{background:#f1f1f1!important;color:#1d1d1d!important}
+.sd .sd-cats .sd-cat.on,.sd .sd-cats .sd-cat.on:hover{background:#fdf0d8!important;border-color:#f0cf96!important;color:#8a4b06!important;font-weight:600}
+.sd .sd-cats .sd-badge,.sd .sd-cats .sd-cat.on .sd-badge{margin:0;min-width:18px;height:16px;padding:0 5px;border-radius:999px;background:#e5f9ff;
+  border:1px solid #a9d3e3;color:#36505a;font-size:10.5px;font-weight:700;line-height:1}
 ]]></INLINE>
 </FILE>
 
@@ -905,7 +922,7 @@ section.sd-sec > div.sd-sh{margin-left:18px}
     var active = document.activeElement && document.activeElement.id === 'sd-q';
     var v = buildView(), secs = v.secs;
     var anyOpen = flatSecs(secs).some(function (x) { return !S.shut[x.key]; });
-    var h = '<div class="sd-top"><h1>Scripts</h1><span id="sd-chips" style="display:contents">' + chipsHtml() + '</span>';
+    var h = '<div class="sd-top"><h1>User Scripts</h1><span id="sd-chips" style="display:contents">' + chipsHtml() + '</span>';
     // "Counts" and "Collapse all" sit just left of the search box
     h += '<span class="sd-toptools">' +
       '<label class="sd-chk sd-badgetoggle" title="Show or hide the script counts on the category buttons"><input type="checkbox" id="sd-badges"' + (S.badges === false ? '' : ' checked') + '> Counts</label>' +
