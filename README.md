@@ -63,11 +63,18 @@ It works **on top of** User Scripts: your scripts, their schedules and their log
 </p>
 <p>&nbsp;</p>
 
+<table>
+  <tr>
+    <td align="left" valign="top" width="50%">
       <img src="screenshots/edit-card.png" alt="Editing a tile: formatted title, icon picker, colours and category"><br>
-      <sub><b>Edit Script Card</b></sub><br>
-
+      <sub><b>Edit Script Card</b></sub>
+    </td>
+    <td align="left" valign="top" width="50%">
       <img src="screenshots/schedule.png" alt="The schedule builder with a preview of the next runs"><br>
-      <sub><b>Adjust script schedule</b></sub><br>
+      <sub><b>Adjust script schedule</b></sub>
+    </td>
+  </tr>
+</table>
 
 ## Show success or failure
 
