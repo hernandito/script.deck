@@ -1,4 +1,2 @@
-- New look for the page frame, shared with Plugin Deck and Backup Check: the top bar is its own compact grey bar, "New" is the orange primary button, and the buttons and search box line up without offsets.
-- Category buttons sit in a light filter track; the chosen category is in a pale orange tint, and each count is a round badge inside its button.
-- The page title is now "User Scripts".
-- Tiles, sections, the run window and the editors are unchanged.
+- Sub-categories now sit in their own light grey rounded box, with the name in a grey pill, and no divider line beside it.
+- Tighter spacing: section headings and tiles are re-aligned, and the category buttons in the filter track are closer together.

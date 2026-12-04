@@ -1,7 +1,7 @@
 <?xml version='1.0' standalone='yes'?>
 <!DOCTYPE PLUGIN [
 <!ENTITY name    "script.deck">
-<!ENTITY version "2026.12.03">
+<!ENTITY version "2026.12.04">
 <!ENTITY plugdir "/usr/local/emhttp/plugins/script.deck">
 <!ENTITY cfgdir  "/boot/config/plugins/script.deck">
 <!ENTITY pluginURL "https://raw.githubusercontent.com/hernandito/script.deck/main/script.deck.plg">
@@ -10,10 +10,8 @@
 
 <CHANGES>
 ###&version;
-- New look for the page frame, shared with Plugin Deck and Backup Check: the top bar is its own compact grey bar, "New" is the orange primary button, and the buttons and search box line up without offsets.
-- Category buttons sit in a light filter track; the chosen category is in a pale orange tint, and each count is a round badge inside its button.
-- The page title is now "User Scripts".
-- Tiles, sections, the run window and the editors are unchanged.
+- Sub-categories now sit in their own light grey rounded box, with the name in a grey pill, and no divider line beside it.
+- Tighter spacing: section headings and tiles are re-aligned, and the category buttons in the filter track are closer together.
 </CHANGES>
 
 <!-- Start clean, keep settings (cards.json, icons) on the flash drive. -->
@@ -495,6 +493,20 @@ section.sd-sec > div.sd-sh{margin-left:18px}
 .sd .sd-cats .sd-cat.on,.sd .sd-cats .sd-cat.on:hover{background:#fdf0d8!important;border-color:#f0cf96!important;color:#8a4b06!important;font-weight:600}
 .sd .sd-cats .sd-badge,.sd .sd-cats .sd-cat.on .sd-badge{margin:0;min-width:18px;height:16px;padding:0 5px;border-radius:999px;background:#e5f9ff;
   border:1px solid #a9d3e3;color:#36505a;font-size:10.5px;font-weight:700;line-height:1}
+
+/* ===== USER TWEAKS 2026-12-04 (category sections) — delete this whole block to revert ===== */
+.sd .sd-cats .sd-cat{padding:0 3px}
+.sd .sd-cats{gap:0}
+section.sd-sec > div.sd-sh{margin-left:6px}
+.sd-sec.sub .sd-grid{margin-left:22px}
+.sd-sec.sub .sd-catlabel{font-size:18px;font-weight:700;color:#676767;border:1px solid #c0c0c0;border-radius:10px;background-color:#dadada9e;width:100px;text-align:center;padding:0 12px;margin-left:2px}
+.sd-sec.sub{margin-left:54px;margin-bottom:8px;background-color:#f6f6f6;padding-top:5px;border:solid 1px var(--line);border-radius:12px;padding-right:20px;padding-bottom:4px}
+.sd-sec.sub .sd-sh .rule{background:none;height:0}
+.sd-grid{margin-left:52px}
+.sd-sh{display:flex;align-items:center;gap:10px;margin:0!important}
+:is(.sd,.sd-ov) .sd-shbtn{display:inline-flex;align-items:center;gap:2px;padding:3px 6px 3px 2px!important;border-radius:7px;cursor:pointer;color:var(--ink)!important;margin-left:6px}
+.sd{background:var(--bg);margin:0;padding:4px 14px 32px;min-height:70vh;max-width:100%;overflow-x:clip;border-radius:8px}
+/* ===== END USER TWEAKS 2026-12-04 ===== */
 ]]></INLINE>
 </FILE>
 
